@@ -1,8 +1,10 @@
 # Microsoft Surface Laptop Ultra cameras on Omarchy
 
-This package builds [Hiroyuki Ikegami’s driver](https://github.com/ikegam/surface-ultra-camera)
-for the NVIDIA N1X Surface Laptop Ultra. It supplies the libcamera tuning and
-WirePlumber names for both sensors. Install headers for your kernel before
+Hiroyuki Ikegami ([@ikegam](https://github.com/ikegam)) wrote the
+[front and IR camera drivers](https://github.com/ikegam/surface-ultra-camera)
+and provided the libcamera tuning and WirePlumber configuration. This package
+builds his drivers for the NVIDIA N1X Surface Laptop Ultra and installs the
+camera configuration. Install headers for your kernel before
 installing the package so DKMS can build the two modules.
 
 ## Firmware

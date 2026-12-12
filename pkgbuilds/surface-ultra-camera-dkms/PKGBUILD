@@ -1,5 +1,5 @@
 # Maintainer: The Omarchy Authors
-# Camera driver and tuning by Hiroyuki Ikegami (ikegam).
+# Camera driver and tuning by Hiroyuki Ikegami (@ikegam).
 pkgname=surface-ultra-camera-dkms
 # Upstream's dkms.conf calls this 0.2.4. The last published tag is v0.2.
 pkgver=0.2.r10.gab9c751
@@ -28,7 +28,7 @@ sha256sums=('2d6ba1b39101ac2662382aa6634c6ae2666047e41364aa90072dc60af6f60ecf'
             '734f55dfc27a3bd19d892875d3f9a39a01da92f85cca80774c0f19e8c0d69f6f'
             '10eab5f254610eec747c55c509c54ab01bd10b61f52176afded9aa9d251d5467'
             'bab34bf3076069cf0df0b49d1877206de8949a89ffa61a524d19440a7d4d9c6d'
-            '4f2d32baba3a9a91af2d25522e440665d9e18e2b60c89009a80a10ee35a57622')
+            '9cea564d6118448bd9e3a5bcc8da9be61ff6541fe6f8952724e34a1ea5a1c970')
 
 prepare() {
   cd surface-ultra-camera
