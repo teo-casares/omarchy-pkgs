@@ -1,0 +1,64 @@
+From aabbd5728119538f72d422e30f2b22d4d52757f9 Mon Sep 17 00:00:00 2001
+From: Teo Casares <196403899+teo-casares@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 04:28:10 -0500
+Subject: [PATCH] Match the Surface Laptop Ultra before claiming the button or
+ sensor hub
+
+Other Surface models use MSHW0040 with different button wiring. Match both DMI strings and limit the sensor driver to MSFW1111 so the EINT 190 workaround never runs on unrelated ACPI HID-over-SPI devices.
+
+diff --git a/als/spi-hid-acpi.c b/als/spi-hid-acpi.c
+index cd43454..2c1c37c 100644
+--- a/als/spi-hid-acpi.c
++++ b/als/spi-hid-acpi.c
+@@ -27,6 +27,7 @@
+  */
+ 
+ #include <linux/acpi.h>
++#include <linux/dmi.h>
+ #include <linux/delay.h>
+ #include <linux/device.h>
+ #include <linux/interrupt.h>
+@@ -350,6 +351,10 @@ static int spi_hid_acpi_probe(struct spi_device *spi)
+ 	struct spi_hid_acpi_config *config;
+ 	int error;
+ 
++	if (!dmi_match(DMI_SYS_VENDOR, "Microsoft Corporation") ||
++	    !dmi_match(DMI_PRODUCT_NAME, "Microsoft Surface Laptop Ultra"))
++		return -ENODEV;
++
+ 	adev = ACPI_COMPANION(dev);
+ 	if (!adev) {
+ 		dev_err(dev, "Error could not get ACPI device.");
+@@ -390,8 +395,7 @@ static int spi_hid_acpi_probe(struct spi_device *spi)
+ }
+ 
+ static const struct acpi_device_id spi_hid_acpi_match[] = {
+-	{ "ACPI0C51", 0 },
+-	{ "PNP0C51", 0 },
++	{ "MSFW1111", 0 },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(acpi, spi_hid_acpi_match);
+diff --git a/power-button/n1x_power_button.c b/power-button/n1x_power_button.c
+index 5393ed3..cb065d0 100644
+--- a/power-button/n1x_power_button.c
++++ b/power-button/n1x_power_button.c
+@@ -14,6 +14,7 @@
+  * desktop's power menu does not pop up after resume.
+  */
+ #include <linux/acpi.h>
++#include <linux/dmi.h>
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/input.h>
+@@ -64,6 +65,10 @@ static int n1x_pb_probe(struct platform_device *pdev)
+ 	struct n1x_pb *pb;
+ 	int ret;
+ 
++	if (!dmi_match(DMI_SYS_VENDOR, "Microsoft Corporation") ||
++	    !dmi_match(DMI_PRODUCT_NAME, "Microsoft Surface Laptop Ultra"))
++		return -ENODEV;
++
+ 	pb = devm_kzalloc(dev, sizeof(*pb), GFP_KERNEL);
+ 	if (!pb)
+ 		return -ENOMEM;
