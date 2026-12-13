@@ -1,0 +1,14 @@
+{
+  "source": "local",
+  "review": true,
+  "upstream": {
+    "watch": {
+      "git_branch": "https://github.com/ikegam/surface-ultra-misc.git",
+      "branch": "main",
+      "version": "1.0.r{count}.g{commit:.7}",
+      "variables": {
+        "_commit": "{commit}"
+      }
+    }
+  }
+}

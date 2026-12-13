@@ -1,0 +1,61 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Read-only checks for the Surface Laptop Ultra Omarchy 7.3.8 setup.
+# Run from a desktop terminal as your user. No camera, microphone or input capture.
+set -u
+shopt -s nullglob
+failed=0
+ok() { printf '  OK  %s\n' "$*"; }
+bad() { printf 'CHECK %s\n' "$*"; failed=1; }
+check() {
+  local title=$1
+  shift
+  if "$@" >/dev/null 2>&1; then ok "$title"; else bad "$title"; fi
+}
+if ! grep -Fxq 'Microsoft Surface Laptop Ultra' /sys/class/dmi/id/product_name ||
+   ! grep -Fxq 'Microsoft Corporation' /sys/class/dmi/id/sys_vendor; then
+  echo 'This checklist is specific to the Microsoft Surface Laptop Ultra.'
+  exit 2
+fi
+printf 'Kernel %s on %s\n' "$(uname -r)" "$(uname -m)"
+for name in n1x_carveout_memmap nvidia n1x_uart_clk surface_n1x_hub surface_n1x_platform_profile \
+            soundwire_mtk sdw_pad_drive surface_ccu_boot surface_ultra_cam n1x_power_button n1x_spi_hid; do
+  if [[ ! -d /sys/module/$name ]]; then
+    bad "$name is not loaded"
+  elif ! disk=$(modinfo -F srcversion "$name" 2>/dev/null); then
+    bad "$name missing from current module tree"
+  elif [[ -r /sys/module/$name/srcversion && -n $disk ]] &&
+       [[ $(<"/sys/module/$name/srcversion") != "$disk" ]]; then
+    bad "$name has different loaded and installed builds. Check for a pending reboot."
+  else
+    ok "$name loaded"
+  fi
+done
+check 'NVIDIA GPU responds' timeout 8 nvidia-smi --query-gpu=driver_version --format=csv,noheader
+check 'Battery' test -r /sys/class/power_supply/BAT1/capacity
+check 'Charger' test -r /sys/class/power_supply/ADP1/online
+check 'Platform profile' test -r /sys/firmware/acpi/platform_profile
+check 'Fan service' systemctl is-active --quiet n1x-fan
+check 'SoundWire card' grep -q mt8901soundwire /proc/asound/cards
+check 'Internal keyboard' grep -q 'MSHW0794.*Keyboard' /proc/bus/input/devices
+check 'Touchpad' grep -q 'MSHW0734.*Touchpad' /proc/bus/input/devices
+check 'Power button' grep -q 'Surface Laptop Ultra Power Button' /proc/bus/input/devices
+als=false
+for dev in /sys/bus/iio/devices/iio:device*; do
+  if [[ -r $dev/name && $(<"$dev/name") == als && -r $dev/in_illuminance_raw ]]; then
+    als=true
+  fi
+done
+check 'Ambient light sensor registered' "$als"
+check 'CCU firmware present' test -s /usr/lib/firmware/nvidia/n1x/nvCCU.img
+for port in 0 1; do
+  check "Camera $port registered" test -c "/dev/v4l/by-path/platform-surface-ultra-cam.$port-video-index0"
+done
+if graph=$(timeout 6 wpctl status 2>/dev/null); then
+  for node in 'Surface Front Camera' 'Surface IR Camera' 'Built-in Audio Speakers' 'Internal microphone array'; do
+    if [[ $graph == *"$node"* ]]; then ok "$node"; else bad "$node"; fi
+  done
+else
+  bad 'PipeWire session unavailable. Run as the logged-in desktop user.'
+fi
+exit "$failed"

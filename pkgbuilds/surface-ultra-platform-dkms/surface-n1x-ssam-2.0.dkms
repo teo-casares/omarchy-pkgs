@@ -1,0 +1,17 @@
+PACKAGE_NAME="surface-n1x-ssam"
+PACKAGE_VERSION="2.0"
+# Surface Laptop Ultra (NVIDIA N1X): battery/AC, platform profile, thermal sensors and fan over SSAM.
+# (The TMP profile 8 driver is the separate surface-n1x-pprof package.)
+# Standalone modules that only use exported kernel API (no patched copies of in-tree drivers,
+# so no srcversion guard): the stock surface_aggregator and registry stay in use.
+#  - n1x_uart_clk: 8250_mtk UART clock 26 MHz -> real 52 MHz on NVDA0240 (SAM EC link; set as 55, see source)
+#  - surface_n1x_hub: SSAM clients for ACPI MSHW0733
+# Needs /etc/modprobe.d/surface-n1x-ssam.conf (softdep + blacklist).
+MAKE[0]="make -C ${kernel_source_dir} M=${dkms_tree}/${PACKAGE_NAME}/${PACKAGE_VERSION}/build/uart_clk modules && make -C ${kernel_source_dir} M=${dkms_tree}/${PACKAGE_NAME}/${PACKAGE_VERSION}/build/hub modules"
+BUILT_MODULE_NAME[0]="n1x_uart_clk"
+BUILT_MODULE_LOCATION[0]="uart_clk/"
+DEST_MODULE_LOCATION[0]="/updates/dkms"
+BUILT_MODULE_NAME[1]="surface_n1x_hub"
+BUILT_MODULE_LOCATION[1]="hub/"
+DEST_MODULE_LOCATION[1]="/updates/dkms"
+AUTOINSTALL="yes"

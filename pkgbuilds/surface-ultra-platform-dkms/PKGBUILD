@@ -1,0 +1,68 @@
+# Surface Laptop Ultra platform modules for Omarchy on ARM64
+pkgname=surface-ultra-platform-dkms
+pkgver=2026.12.12
+pkgrel=1
+pkgdesc='Surface Laptop Ultra N1X display memory, UART, SSAM and profile modules'
+url='https://github.com/teo-casares/omarchy-pkgs/tree/master/hardware/surface-ultra'
+arch=('aarch64')
+license=('GPL-2.0-only' 'GPL-2.0-or-later' 'MIT')
+depends=('dkms' 'bash')
+optdepends=('surface-ultra-camera-dkms: RGB and IR cameras'
+            'surface-ultra-sensors-dkms: power button and ambient light'
+            'nvidia-utils: query the GPU with surface-ultra-check'
+            'wireplumber: check audio and camera registration')
+checkdepends=('linux-omarchy-headers')
+options=('!strip' '!debug')
+source=(LICENSE.check
+        n1x-carveout-memmap-1.0.dkms
+        n1x_carveout_memmap.c
+        n1x_uart_clk.c
+        surface-n1x-pprof-2.0.dkms
+        surface-n1x-ssam-2.0.dkms
+        surface-ultra-check
+        surface_n1x_hub.c
+        surface_n1x_platform_profile.c)
+sha256sums=('79913b7d5c664c7168013e884f9c503909edc2b72e9e8af45826ba8caa10387a'
+            'aadf9d064fe03a4c5e4d29ac145502ba709eb3ff8cae2dc1054e0fb3f3f2ad7b'
+            'b43a287506fedb41ebddb4f0460853c38707e21f6c2cc59494cb0e91ecc88d76'
+            '865ad5558c8558899c64e32d8d51a6aa3d9b81b9d4b8ed6fe0059ed3cc195052'
+            '70e328ca9263ae176400b624564f63868f54ec8382c0caf672c024316ec1e5eb'
+            '2c65dc9e297a4e1b4618d7d01bdfa6c436097ed5837de56bf666ce8947433eb8'
+            '90a368b3442d41f860db98e1677c1a71406f15bd40ec7926810524a144b01daa'
+            'b7934085efc58398eded37edcd2f61bad55f8ebb8d46acb61bff3c43f8e1db72'
+            '1988dedfcfba7018515fa6a71aec7082722e57aa2f9ecb88d823b99d4441ff94')
+
+prepare() {
+  local name
+  for name in n1x-carveout-memmap-1.0 surface-n1x-ssam-2.0 surface-n1x-pprof-2.0; do
+    install -Dm644 "$name.dkms" "tree/$name/dkms.conf"
+  done
+  _module() {
+    install -Dm644 "$2.c" "tree/$1/$2.c"
+    printf 'obj-m += %s.o\n' "$2" > "tree/$1/Makefile"
+  }
+  _module n1x-carveout-memmap-1.0 n1x_carveout_memmap
+  _module surface-n1x-ssam-2.0/uart_clk n1x_uart_clk
+  _module surface-n1x-ssam-2.0/hub surface_n1x_hub
+  _module surface-n1x-pprof-2.0/platform_profile surface_n1x_platform_profile
+}
+
+check() {
+  bash -n surface-ultra-check
+  cp -a tree check
+  local dir
+  for dir in check/n1x-carveout-memmap-1.0 check/surface-n1x-ssam-2.0/{hub,uart_clk} check/surface-n1x-pprof-2.0/platform_profile; do
+    make -s -C /usr/src/linux-omarchy M="$srcdir/$dir" modules
+  done
+  test -s check/n1x-carveout-memmap-1.0/n1x_carveout_memmap.ko
+  test -s check/surface-n1x-ssam-2.0/uart_clk/n1x_uart_clk.ko
+  test -s check/surface-n1x-ssam-2.0/hub/surface_n1x_hub.ko
+  test -s check/surface-n1x-pprof-2.0/platform_profile/surface_n1x_platform_profile.ko
+}
+
+package() {
+  install -d "$pkgdir/usr/src"
+  cp -r tree/* "$pkgdir/usr/src/"
+  install -Dm644 LICENSE.check "$pkgdir/usr/share/licenses/$pkgname/LICENSE.check"
+  install -Dm755 surface-ultra-check "$pkgdir/usr/bin/surface-ultra-check"
+}
