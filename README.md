@@ -1,5 +1,7 @@
 # Omarchy Package Repository
 
+**Surface Laptop Ultra (NVIDIA N1X)** · [Build the combined support kit, check hardware and plan recovery](hardware/surface-ultra/README.md)
+
 Recipes and tooling for the packages Omarchy ships from
 `https://pkgs.omarchy.org/<channel>/<arch>`.
 

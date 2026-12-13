@@ -1,0 +1,14 @@
+# Surface Laptop Ultra (N1X): after the DKMS hooks (70-*), check that the N1X fix packages
+# were built for every kernel and alert (pacman output + desktop notification) if not.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/lib/modules/*/build/include/
+Target = usr/lib/modules/*/modules.order
+Target = usr/src/*/dkms.conf
+
+[Action]
+Description = Checking N1X DKMS fixes (battery, profiles, audio)...
+When = PostTransaction
+Exec = /usr/local/sbin/n1x-dkms-check

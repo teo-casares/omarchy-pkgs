@@ -1,0 +1,39 @@
+Subject: [PATCH] ASoC: rt1320: Match DMIC port masks to the channel count
+
+A stereo microphone stream that starts before playback can transmit
+four channels on two ports despite reserving only two. Restrict the
+two-channel stream to DP8. Split the ALSA channel mask between DP8 and
+DP10 to handle mono and three-channel streams too.
+
+Based on the stereo fix by Hiroyuki Ikegami (@ikegam) in
+https://github.com/ikegam/surface-ultra-misc/commit/0c9e10e2a4f743fa01f11d0fd5f45534809f934d
+---
+diff --git a/sound/soc/codecs/rt1320-sdw.c b/sound/soc/codecs/rt1320-sdw.c
+--- a/sound/soc/codecs/rt1320-sdw.c
++++ b/sound/soc/codecs/rt1320-sdw.c
+@@ -3290,9 +3290,14 @@
+ 		else if (dai->id == RT1320_AIF2) {
+ 			switch (rt1320->dev_id) {
+ 			case RT1320_DEV_ID:
+-				dmic_port_config[0].ch_mask = BIT(0) | BIT(1);
++				/*
++				 * DP8 and DP10 carry two channels each. Only enable
++				 * channels covered by the stream bandwidth, or DP10
++				 * may overlap a subsequent playback stream.
++				 */
++				dmic_port_config[0].ch_mask = port_config.ch_mask & GENMASK(1, 0);
+ 				dmic_port_config[0].num = 8;
+-				dmic_port_config[1].ch_mask = BIT(0) | BIT(1);
++				dmic_port_config[1].ch_mask = port_config.ch_mask >> 2;
+ 				dmic_port_config[1].num = 10;
+ 				break;
+ 			case RT1321_DEV_ID:
+@@ -3314,7 +3319,7 @@
+ 		switch (rt1320->dev_id) {
+ 		case RT1320_DEV_ID:
+ 			retval = sdw_stream_add_slave(rt1320->sdw_slave, &stream_config,
+-				dmic_port_config, 2, sdw_stream);
++				dmic_port_config, dmic_port_config[1].ch_mask ? 2 : 1, sdw_stream);
+ 			break;
+ 		case RT1321_DEV_ID:
+ 			retval = sdw_stream_add_slave(rt1320->sdw_slave, &stream_config,

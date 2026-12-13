@@ -1,0 +1,142 @@
+#!/usr/bin/python3 -I
+# Host-side fan curve for the Surface Laptop Ultra (NVIDIA N1X).
+#
+# The SAM EC runs its own fan loop from its board sensors only and plateaus
+# around 3300 RPM even with the SoC at 91 C. Windows sets an RPM target with
+# SSAM request TC 0x05 (FAN), CID 0x0b, IID 0x01, payload __le16 RPM, no
+# response (linux-surface/linux-surface#1726). The EC honors it here: 5000 ->
+# 4995 RPM, 7500 -> ~5700 RPM (hardware max). This daemon picks the target
+# from the hottest ACPI SoC thermal zone.
+import ctypes, fcntl, glob, os, signal, struct, sys, syslog, time
+
+DEV = "/dev/surface/aggregator"
+# ACPI thermal zones that are real temperatures (PSYS/PSOC are not).
+ZONES = {"\\_TZ_.TSOC", "\\_TZ_.TS0E", "\\_TZ_.TS0P", "\\_TZ_.TS1E",
+         "\\_TZ_.TS1P", "\\_TZ_.TGPU", "\\_TZ_.TDLA", "\\_TZ_.TUNC"}
+# (temp C, rpm) points, linear in between.
+CURVE = [(55, 1800), (65, 2600), (75, 3800), (85, 5700)]
+RPM_MAX = 5700
+RPM_ON_EXIT = 3500
+INTERVAL = 2
+STEP_DOWN = 150  # max RPM decrease per interval
+STEP_UP = 200    # max RPM increase per interval, so ramps are gradual
+# SoC zones jump ~20 C within a second of a load spike and drop as fast, so the
+# raw reading tracks power draw, not heat. Drive the curve from an exponential
+# moving average instead; TAU is its time constant in seconds.
+TAU = 45
+# Safety net only: a raw reading at or above RAW_PANIC for PANIC_READS
+# consecutive intervals (sustained heat, not a load spike) means max RPM now.
+RAW_PANIC = 95
+PANIC_READS = 5
+RESEND = 30      # resend unchanged target this often (EC reset after resume)
+# While this file exists the fan is pinned at RPM_MAX (/run: cleared on reboot).
+FORCE_MAX = "/run/n1x-fan-max"
+
+
+class Buf(ctypes.Structure):
+    _fields_ = [("data", ctypes.c_uint64), ("length", ctypes.c_uint16),
+                ("pad", ctypes.c_uint8 * 6)]
+
+
+class Req(ctypes.Structure):
+    _fields_ = [("tc", ctypes.c_uint8), ("tid", ctypes.c_uint8),
+                ("cid", ctypes.c_uint8), ("iid", ctypes.c_uint8),
+                ("flags", ctypes.c_uint16), ("status", ctypes.c_int16),
+                ("payload", Buf), ("response", Buf)]
+
+
+SSAM_CDEV_REQUEST = (3 << 30) | (ctypes.sizeof(Req) << 16) | (0xA5 << 8) | 1
+
+
+FAN_IIDS = (0x01, 0x02)  # IID 2 is the second fan; it accepts the same target
+
+
+def set_rpm(rpm):
+    for iid in FAN_IIDS:
+        pl = ctypes.create_string_buffer(struct.pack("<H", rpm), 2)
+        r = Req(0x05, 0x01, 0x0b, iid, 0, 0,
+                Buf(ctypes.addressof(pl), 2), Buf(0, 0))
+        with open(DEV, "rb+", buffering=0) as f:
+            fcntl.ioctl(f, SSAM_CDEV_REQUEST, r)
+        if r.status:
+            raise OSError(-r.status, f"SSAM FAN 0x0b iid {iid} failed")
+
+
+def zone_files():
+    files = []
+    for z in glob.glob("/sys/class/thermal/thermal_zone*"):
+        try:
+            with open(z + "/device/path") as f:
+                if f.read().strip() in ZONES:
+                    files.append(z + "/temp")
+        except OSError:
+            pass
+    return files
+
+
+def hottest(files):
+    temps = []
+    for p in files:
+        with open(p) as f:
+            t = int(f.read()) / 1000
+        if 0 < t < 150:
+            temps.append(t)
+    if not temps:
+        raise OSError("no sane thermal zone readings")
+    return max(temps)
+
+
+def curve(t):
+    if t <= CURVE[0][0]:
+        return CURVE[0][1]
+    for (t0, r0), (t1, r1) in zip(CURVE, CURVE[1:]):
+        if t <= t1:
+            return int(r0 + (r1 - r0) * (t - t0) / (t1 - t0))
+    return RPM_MAX
+
+
+def on_exit(*_):
+    try:
+        set_rpm(RPM_ON_EXIT)
+    except OSError:
+        pass
+    sys.exit(0)
+
+
+def main():
+    signal.signal(signal.SIGTERM, on_exit)
+    signal.signal(signal.SIGINT, on_exit)
+    files = zone_files()
+    if not files:
+        syslog.syslog(syslog.LOG_ERR, "n1x-fan: no SoC thermal zones found, fan left at max")
+        set_rpm(RPM_MAX)
+        return 1
+    current, sent_at, avg, hot_reads = None, 0.0, None, 0
+    alpha = INTERVAL / (TAU + INTERVAL)
+    while True:
+        try:
+            raw = hottest(files)
+            avg = raw if avg is None else avg + alpha * (raw - avg)
+            t = round(avg, 1)
+            hot_reads = hot_reads + 1 if raw >= RAW_PANIC else 0
+            want = RPM_MAX if hot_reads >= PANIC_READS else curve(t)
+            if os.path.exists(FORCE_MAX):
+                want = RPM_MAX
+        except (OSError, ValueError) as e:
+            syslog.syslog(syslog.LOG_WARNING, f"n1x-fan: sensor read failed ({e}), using max")
+            t, want = None, RPM_MAX
+        if current is not None and want < current:
+            want = max(want, current - STEP_DOWN)
+        elif current is not None and want > current and want != RPM_MAX:
+            want = min(want, current + STEP_UP)
+        now = time.monotonic()
+        if want != current or now - sent_at >= RESEND:
+            set_rpm(want)
+            if current is None or abs(want - current) >= 500:
+                syslog.syslog(f"n1x-fan: {t} C -> {want} RPM")
+            current, sent_at = want, now
+        time.sleep(INTERVAL)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

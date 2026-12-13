@@ -1,0 +1,109 @@
+#!/bin/bash
+# Surface Laptop Ultra (N1X): make sure the DKMS fixes survived a kernel update.
+#   n1x-dkms-check          pacman hook: every installed linux-omarchy kernel has all N1X
+#                           DKMS packages installed and no guard skipped a build
+#   n1x-dkms-check --live   (user timer after login) also: battery, platform profile, fan,
+#                           internal audio card and the modules in use are the DKMS ones
+# Problems go to stderr and to a critical desktop notification. Exit 1 on any problem.
+pkgs=(surface-n1x-ssam surface-n1x-pprof n1x-surface-audio)
+# Also check optional Surface drivers installed on this machine.
+# Camera sources and sensor drivers by @ikegam.
+for p in n1x-carveout-memmap n1x-power-button n1x-spi-hid surface-ultra-camera; do
+	for conf in /usr/src/"$p"-*/dkms.conf; do
+		if [[ -f $conf ]]; then
+			pkgs+=("$p")
+			break
+		fi
+	done
+done
+problems=()
+running=$(uname -r)
+target=
+checked=false
+if [[ -r /usr/src/linux-omarchy/include/config/kernel.release ]]; then
+	read -r target < /usr/src/linux-omarchy/include/config/kernel.release
+fi
+
+for dir in /usr/lib/modules/*-omarchy; do
+	[[ -d $dir ]] || continue
+	k=${dir##*/}
+	# 10-linux-modules-post restores the running tree for this session,
+	# including its build dir. DKMS has already retired its registrations.
+	# Skip only that tree, after confirming the packaged replacement exists.
+	if [[ $k == "$running" && -n $target && $target != "$running" &&
+	      -f $dir/modules.builtin && -f /usr/lib/modules/$target/modules.builtin ]] &&
+	   [[ $(pacman -Qqo -- "/usr/lib/modules/$target/modules.builtin" 2>/dev/null) == linux-omarchy ]] &&
+	   ! pacman -Qqo -- "$dir/modules.builtin" &>/dev/null; then
+		continue
+	fi
+	if [[ ! -d $dir/build ]]; then
+		if [[ -f $dir/modules.builtin ]] && pacman -Qqo -- "$dir/modules.builtin" &>/dev/null; then
+			problems+=("Missing kernel headers for $k")
+		fi
+		continue
+	fi
+	checked=true
+	if [[ ! -f $dir/modules.builtin ]]; then
+		problems+=("Missing kernel files for $k")
+		continue
+	fi
+	if ! status=$(dkms status -k "$k" 2>/dev/null); then
+		problems+=("Cannot query DKMS for $k")
+		continue
+	fi
+	for p in "${pkgs[@]}"; do
+		installed=false
+		while IFS= read -r line; do
+			if [[ $line == "$p/"*", $k, "*": installed" || $line == "$p/"*", $k, "*": installed (Original modules exist)" ]]; then
+				installed=true
+				break
+			fi
+		done <<< "$status"
+		$installed || problems+=("$p is missing or has an installation mismatch for $k")
+	done
+done
+$checked || problems+=("No Omarchy kernel with headers available for DKMS checks")
+for f in /var/lib/n1x-dkms-guard/*.NEEDS-REBASE; do
+	[[ -e $f ]] && problems+=("$(cat "$f")")
+done
+
+if [[ ${1:-} == --live ]]; then
+	for m in n1x_uart_clk surface_n1x_hub surface_n1x_platform_profile soundwire_mtk sdw_pad_drive; do
+		grep -q "^$m " /proc/modules || problems+=("$m is not loaded")
+	done
+	[[ $(modinfo -n soundwire-mtk 2>/dev/null) == */updates/dkms/* ]] ||
+		problems+=("soundwire-mtk is the stock module (no Surface codec match)")
+	[[ -e /sys/class/power_supply/BAT1 ]] || problems+=("no battery (BAT1 missing): SSAM link down")
+	grep -qx performance /sys/firmware/acpi/platform_profile_choices 2>/dev/null ||
+		grep -qw performance /sys/firmware/acpi/platform_profile_choices 2>/dev/null ||
+		problems+=("platform profile 'performance' missing")
+	systemctl is-active -q n1x-fan || problems+=("n1x-fan is $(systemctl is-active n1x-fan)")
+	grep -q mt8901soundwire /proc/asound/cards || problems+=("internal audio card (mt8901soundwire) missing")
+fi
+
+((${#problems[@]})) || exit 0
+
+msg=$(printf '%s\n' "${problems[@]}")
+{
+	echo "================ N1X fixes: PROBLEM ================"
+	echo "$msg"
+	echo "See platform/README.md in the Omarchy N1X source kit."
+	echo "===================================================="
+} >&2
+
+notify() {
+	notify-send -u critical -a "N1X fixes" "Surface fixes need attention" "$msg"
+}
+if ((EUID)); then
+	notify 2>/dev/null
+else
+	# From pacman: notify every logged-in graphical user.
+	for bus in /run/user/*/bus; do
+		[[ -S $bus ]] || continue
+		uid=$(stat -c %u "$bus")
+		user=$(id -nu "$uid") || continue
+		runuser -u "$user" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" \
+			notify-send -u critical -a "N1X fixes" "Surface fixes need attention" "$msg" 2>/dev/null
+	done
+fi
+exit 1

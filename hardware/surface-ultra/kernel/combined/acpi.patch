@@ -1,0 +1,30 @@
+--- a/drivers/acpi/osi.c
++++ b/drivers/acpi/osi.c
+@@ -532,9 +532,27 @@
+ 	{}
+ };
+ 
++static const struct dmi_system_id surface_osi_dmi_table[] __initconst = {
++	/*
++	 * The Surface Laptop Ultra hides the SSPM the same way, along with
++	 * four other devices. "Windows 2022" is the only _OSI string its
++	 * tables ask about.
++	 */
++	{
++	.callback = dmi_disable_osi_windows,
++	.ident = "Microsoft Surface Laptop Ultra",
++	.matches = {
++		    DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Microsoft Corporation"),
++		    DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Microsoft Surface Laptop Ultra"),
++		},
++	},
++	{}
++};
++
+ static __init void acpi_osi_dmi_blacklisted(void)
+ {
+ 	dmi_check_system(acpi_osi_dmi_table);
++	dmi_check_system(surface_osi_dmi_table);
+ 
+ 	/* Enable _OSI("Darwin") for Apple platforms. */
+ 	if (x86_apple_machine)

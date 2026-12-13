@@ -1,0 +1,12 @@
+[Unit]
+Description=Surface Laptop Ultra host fan curve (SSAM FAN 0x0b RPM target)
+After=systemd-modules-load.service
+
+[Service]
+ExecStartPre=/usr/bin/modprobe surface_aggregator_cdev
+ExecStart=/usr/local/sbin/n1x-fan
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
