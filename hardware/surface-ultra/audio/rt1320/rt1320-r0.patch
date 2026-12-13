@@ -1,0 +1,15 @@
+diff --git a/sound/soc/codecs/rt1320-sdw.c b/sound/soc/codecs/rt1320-sdw.c
+--- a/sound/soc/codecs/rt1320-sdw.c
++++ b/sound/soc/codecs/rt1320-sdw.c
+@@ -2970,6 +2970,11 @@
+ 	if (!rt1320->hw_init)
+ 		return 0;
+ 
++	/* alsactl can restore the uncalibrated pair reported by get(). */
++	if (!ucontrol->value.integer.value[0] && !ucontrol->value.integer.value[1] &&
++	    !rt1320->r0_l_reg && !rt1320->r0_r_reg)
++		return 0;
++
+ 	if (ucontrol->value.integer.value[0] == 0 ||
+ 		ucontrol->value.integer.value[1] == 0)
+ 		return -EINVAL;

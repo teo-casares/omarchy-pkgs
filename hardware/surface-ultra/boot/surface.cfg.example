@@ -1,0 +1,9 @@
+set default=omarchy-gpu
+# The local Surface image is specific to 7.3.8-11. Prefer normal Omarchy
+# as soon as mkinitcpio rebuilds its image. Keep the existing boot arguments.
+if [ -s /EFI/omarchy-n1x/surface-combined-7311.efi -a /EFI/omarchy-n1x/surface-combined-7311.efi -nt /EFI/Linux/omarchy_linux-omarchy.efi ]; then
+    set default=omarchy-surface-combined
+    menuentry "Omarchy - Surface (7.3.8-11)" --id omarchy-surface-combined {
+        chainloader /EFI/omarchy-n1x/surface-combined-7311.efi $root_args console=tty0 acpi=nospcr zswap.enabled=0 initramfs_async=0 plymouth.enable=0 modprobe.blacklist=gpio_keys module_blacklist=nouveau $power_args power_wrap_drv.usb4_release=0 quiet loglevel=2 systemd.show_status=false
+    }
+fi

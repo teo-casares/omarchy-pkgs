@@ -1,0 +1,41 @@
+pkgname=n1x-ultra-rt721-trial
+pkgver=7.3.8.11
+pkgrel=2
+pkgdesc='Early ALSA ADC mux restore trial on Surface Laptop Ultra, kernel 7.3.8-11 only'
+arch=('aarch64')
+license=('GPL-2.0-only')
+depends=('linux-omarchy=7.3.8-11')
+makedepends=('linux-omarchy-headers=7.3.8-11' 'zstd')
+options=('!strip' '!debug' '!lto' '!zipman' '!emptydirs')
+source=(Kbuild rt721-sdca.c rt721-sdca.h rt721-sdca-sdw.c rt721-sdca-sdw.h rt-sdw-common.h rt721-adc.patch)
+sha256sums=(
+  '73e23521c292086b167ebdd53bb9c463fa5df19b3bd425c2313a3771f4945cf9'
+  '5e8ff37b6c98128b19396d4c249647fba14411abc1f23b5baea8b26556ef4c4f'
+  'e24c75a2ba1fe8d5bf85a8957443ee04403190714ae2d3876a4e5e67b3ed21fa'
+  '048085bc923ef03d5d6bb6bd629d497818a66f36c8e601904498d7c06151102f'
+  '4a9eec9ec3dc9b95bb6854a61d8f1e4a3dedfacfa73b3cbadd0b27a3e6633dd4'
+  '38823f8011afeeab0250cdd6d566e995237777b917b04d36b67908a74d348c65'
+  '9ae5608230e8ee97b55dd22d50c5e69b1e9c660ce91f3e82b45700a0c979ce76'
+)
+_release=7.3.8-11-omarchy
+prepare() {
+  [[ $(uname -r) == "$_release" && $(< /usr/src/linux-omarchy/include/config/kernel.release) == "$_release" ]]
+  [[ $(modinfo -F srcversion "/usr/lib/modules/$_release/kernel/sound/soc/codecs/snd-soc-rt721-sdca.ko.zst") == 50B2B412736B955C992A120 ]]
+  mkdir -p sound/soc/codecs
+  cp Kbuild rt721-sdca.c rt721-sdca.h rt721-sdca-sdw.c rt721-sdca-sdw.h rt-sdw-common.h sound/soc/codecs/
+  patch --batch --fuzz=0 -p1 < rt721-adc.patch
+}
+build() {
+  make -s -j2 -C "/usr/lib/modules/$_release/build" M="$srcdir/sound/soc/codecs" modules
+}
+check() {
+  cd sound/soc/codecs
+  objcopy --dump-section .text=code.bin snd-soc-rt721-sdca.ko verify.ko
+  echo 'e8deda12c854203e0650ad58ea6e131100596dc6d1b424676470be4aaba5cb04  code.bin' | sha256sum -c -
+}
+package() {
+  cd sound/soc/codecs
+  objcopy --strip-debug snd-soc-rt721-sdca.ko stripped.ko
+  zstd -q -12 -c stripped.ko > snd-soc-rt721-sdca.ko.zst
+  install -Dm644 snd-soc-rt721-sdca.ko.zst "$pkgdir/usr/lib/modules/$_release/updates/omarchy-surface/snd-soc-rt721-sdca.ko.zst"
+}

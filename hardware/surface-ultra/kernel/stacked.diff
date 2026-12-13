@@ -1,0 +1,294 @@
+diff --git a/pkgbuilds/linux-omarchy-aarch64/1127-ACPI-OSI-hide-Windows-from-the-Surface-Laptop-Ultra.patch b/pkgbuilds/linux-omarchy-aarch64/1127-ACPI-OSI-hide-Windows-from-the-Surface-Laptop-Ultra.patch
+new file mode 100644
+index 0000000..a8b9de5
+--- /dev/null
++++ b/pkgbuilds/linux-omarchy-aarch64/1127-ACPI-OSI-hide-Windows-from-the-Surface-Laptop-Ultra.patch
+@@ -0,0 +1,51 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: Teo Casares <196403899+teo-casares@users.noreply.github.com>
++Date: Sun, 1 Nov 2026 23:29:55 -0500
++Subject: [PATCH] ACPI: OSI: hide Windows from the Surface Laptop Ultra
++
++The Microsoft Surface Laptop Ultra (NVIDIA N1x) firmware returns
++_STA 0 for \_SB.SSPM (NVDA8400) and four other platform devices when
++_OSI("Windows 2022") is true. Without the SSPM, mtk_pwrap fails and
++xHCI, I2C and SPI never probe, so there is no USB and no internal
++keyboard or touchpad, not even at the LUKS prompt or in the
++installer.
++
++The DSDT and SSDT3 ask about no other _OSI string, so hiding every
++Windows string, as the machine has booted with acpi_osi=! since
++2026-10-17, has the same effect as hiding Windows 2022 alone. Add it
++to the N1x entries that the previous patch checks on arm64.
++
++Tested on a Surface Laptop Ultra 2115 (UEFI 7.1.0) with acpi_osi=!
++on the command line.
++
++---
++ drivers/acpi/osi.c | 13 +++++++++++++
++ 1 file changed, 13 insertions(+)
++
++diff --git a/drivers/acpi/osi.c b/drivers/acpi/osi.c
++index 74ca81ccb..5ffaf1c44 100644
++--- a/drivers/acpi/osi.c
+++++ b/drivers/acpi/osi.c
++@@ -510,6 +510,19 @@ static const struct dmi_system_id acpi_osi_dmi_table[] __initconst = {
++ 		    DMI_MATCH(DMI_PRODUCT_NAME, "H7407BA"),
++ 		},
++ 	},
+++	/*
+++	 * The Surface Laptop Ultra hides the SSPM the same way, along with
+++	 * four other devices. "Windows 2022" is the only _OSI string its
+++	 * tables ask about.
+++	 */
+++	{
+++	.callback = dmi_disable_osi_windows,
+++	.ident = "Microsoft Surface Laptop Ultra",
+++	.matches = {
+++		    DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Microsoft Corporation"),
+++		    DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Microsoft Surface Laptop Ultra"),
+++		},
+++	},
++ 
++ 	/*
++ 	 * BIOS invocation of _OSI(Linux) is almost always a BIOS bug.
++-- 
++2.56.0
++
+diff --git a/pkgbuilds/linux-omarchy-aarch64/1128-HID-multitouch-mark-the-Surface-Laptop-Ultra-touchpad-as-a-pressure-pad.patch b/pkgbuilds/linux-omarchy-aarch64/1128-HID-multitouch-mark-the-Surface-Laptop-Ultra-touchpad-as-a-pressure-pad.patch
+new file mode 100644
+index 0000000..4cfdb18
+--- /dev/null
++++ b/pkgbuilds/linux-omarchy-aarch64/1128-HID-multitouch-mark-the-Surface-Laptop-Ultra-touchpad-as-a-pressure-pad.patch
+@@ -0,0 +1,55 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: Teo Casares <196403899+teo-casares@users.noreply.github.com>
++Date: Sun, 1 Nov 2026 23:59:18 -0500
++Subject: [PATCH] HID: multitouch: mark the Surface Laptop Ultra touchpad as a
++ pressure pad
++
++The ELAN 04F3:3358 haptic touchpad on the Microsoft Surface Laptop
++Ultra (NVIDIA N1x) reports Tip Pressure with a range of 0-2048, but a
++resting finger reads 1-40. The kernel sees a clickpad
++(INPUT_PROP_BUTTONPAD), not a pressure pad, so libinput reads the
++pressure axis as contact size. A touch then has to go over 12% of the
++range, 245, far above anything a finger produces: no touch starts and
++the pointer never moves.
++
++Add it to the pressure pads of the previous patch. The comment above
++them now allows a Button Type feature that says something else, and
++gives libinput's threshold as 12%, the level a touch has to cross to
++start (10% is where it ends).
++
++Checked on a Surface Laptop Ultra 2115 with a libinput quirk that sets
++the same property on the same node: libinput matches it there, and a
++replay of recorded touches behaves as with the quirk that removes the
++pressure axes, which the machine uses daily.
++
++---
++ drivers/hid/hid-multitouch.c | 8 +++++---
++ 1 file changed, 5 insertions(+), 3 deletions(-)
++
++diff --git a/drivers/hid/hid-multitouch.c b/drivers/hid/hid-multitouch.c
++index 71d425f62..c356f5d68 100644
++--- a/drivers/hid/hid-multitouch.c
+++++ b/drivers/hid/hid-multitouch.c
++@@ -2115,14 +2115,16 @@ static void mt_expired_timeout(struct timer_list *t)
++ }
++ 
++ /*
++- * Touchpads that report each contact's force in Tip Pressure, without the
++- * Button Type feature that would say so. Reading that axis as contact size,
++- * libinput needs a press of over 10% of its range to start a touch.
+++ * Touchpads that report each contact's force in Tip Pressure, without a
+++ * Button Type feature that says so. Reading that axis as contact size,
+++ * libinput needs a press of over 12% of its range to start a touch.
++  */
++ static const struct hid_device_id mt_pressurepad_ids[] = {
++ 	/* PixArt haptic touchpads on the ASUS ProArt P16 and P14 (NVIDIA N1x) */
++ 	{ HID_I2C_DEVICE(USB_VENDOR_ID_PIXART, 0x4f01) },
++ 	{ HID_I2C_DEVICE(USB_VENDOR_ID_PIXART, 0x4f02) },
+++	/* ELAN haptic touchpad on the Microsoft Surface Laptop Ultra (N1x) */
+++	{ HID_I2C_DEVICE(USB_VENDOR_ID_ELAN, 0x3358) },
++ 	{ }
++ };
++ 
++-- 
++2.56.0
++
+diff --git a/pkgbuilds/linux-omarchy-aarch64/PKGBUILD b/pkgbuilds/linux-omarchy-aarch64/PKGBUILD
+index 9085eb6..b51a615 100644
+--- a/pkgbuilds/linux-omarchy-aarch64/PKGBUILD
++++ b/pkgbuilds/linux-omarchy-aarch64/PKGBUILD
+@@ -9,7 +9,7 @@
+ pkgbase=linux-omarchy-aarch64
+ _kernel=linux-omarchy
+ pkgver=7.3.8
+-pkgrel=12
++pkgrel=14
+ # NVIDIA's open kernel modules ship prebuilt as $_kernel-nvidia-open, built in
+ # this recipe so every kernel lands with modules for it and nobody compiles
+ # them through DKMS on a kernel update. Keep this version and the patches in
+@@ -214,6 +214,8 @@ source=(
+   1119-nvme-pci-shut-the-drive-down-for-suspend-to-idle-on-the-Surface-Laptop-Ultra-and-ProArt-P16.patch
+   1120-efi-pass-secure-boot-mode-to-kernel-proper.patch
+   1121-arm64-add-early-lockdown-for-secure-boot.patch
++  1127-ACPI-OSI-hide-Windows-from-the-Surface-Laptop-Ultra.patch
++  1128-HID-multitouch-mark-the-Surface-Laptop-Ultra-touchpad-as-a-pressure-pad.patch
+   2001-ASoC-qcom-q6apm-lpass-dais-Reset-the-codec-DMA-channel-map-in-hw_params.patch
+   2003-wifi-ath12k-don-t-count-a-vdev-restart-as-a-started-.patch
+   2004-media-iris-Fix-out-of-bounds-read-in-timestamp-metad.patch
+@@ -747,6 +749,7 @@ source=(
+   nvidia-0009-report-usb-c-connectors-as-displayport.patch
+   nvidia-0010-allow-suspend-on-gb20b.patch
+   nvidia-0011-publish-display-events-without-waiting-for-drm-locks.patch
++  nvidia-0012-skip-early-runtime-d3-on-surface-laptop-ultra.patch
+   # v4l2loopback module, built against this kernel for $_kernel-v4l2loopback.
+   v4l2loopback-${_v4l2loopbackver}.tar.gz::https://github.com/v4l2loopback/v4l2loopback/archive/refs/tags/v${_v4l2loopbackver}.tar.gz
+   3000-wifi-ath12k-stop-MHI-on-power-down-before-INIT_DONE.patch
+@@ -1042,6 +1045,8 @@ sha256sums=('92e118f37ec9971bb20f91144cc5907fac4af7899f60109681ce2462e0e22eec'
+             '19744df0d7e573c8d5a65b7602b8dbaf866480101ea9dc5c63f2d60281d6294c'
+             '29941967e577797fc24e668b0b87d67baa61a09bc8caa2751da242c7ceaeca4d'
+             '4b83a96b1f1d4869f7544aa05256ecd076d06b67d19809d2944ed34fd33a09c7'
++            'ffc31574dfab62c63d8face3262d266cc932d05977b13e03d609087fdcf06b6f'
++            '6c8b0048665f35e42d461491a869bea9400da3446f2745c30091e0570af56657'
+             '2c2eeccb8ac53d8626494fc4a5f47ab4b7271f68c5318a67fc5f5cd130763671'
+             '6fcc3b801f72f15bb9e299c1dd6e876348777e01cc9e55c3a504264109f09c50'
+             '6df3f94e9ea59f3c2e10de77225880113c4b1808e0b3e6736346c47778be985e'
+@@ -1572,6 +1577,7 @@ sha256sums=('92e118f37ec9971bb20f91144cc5907fac4af7899f60109681ce2462e0e22eec'
+             'd89bf107b153be8e0c427aae97c0095bf99a5ae8a0c67565e4f3cab4a15a3ea6'
+             'f3b2dfb0bc5285626072559f6a2c79a6c658a143ad200c17ad59e95c2b811a0f'
+             '4e8847d9bcd93f43ffabbe716e5244985efc22f9d4895785b3595d0007841970'
++            '0e91d6f8bcf70ac692730e54b7ca01c8ff146c9f5dc1a8b323961bbf98c78352'
+             '21a17702648aa6a937b88a93bd71ef9f547815ead28719cafcfcc247396643dc'
+             'd57c8746f1c976272aafae921ef458d11517a4c108e2ad8d7869eeab529e899c'
+             'f35db7da7f06ff057a85c4f63d54cf1c78e216148cdce5949470d5e9bc2a78cb'
+@@ -1858,6 +1864,8 @@ b2sums=('5873e9fbacb6f5e5e8fbea280bd0372bc3b4dfd532716ec64910fda23191e7890e9b63e
+         '2b049b01d0a368af2ea64e6b32407248e5529f569af30e6ae8f45c5d49d6fc133f5f0a1e05a731510eda8298a834c24f39443b46ed2423771597e469bacb65e9'
+         'b7705f317d4522884ce3d5e4b956e45baedb8dd52d2a9f5bff9ecbc08e32b64c2fd9f3f188e328df1782a66f2950dabd1ea8f779939497524e7479c4ae523789'
+         '6c06fcbb4fa6c773a04be994f9f2a64e272ed364dacac9f124c1e0459852478036a948db0a20f23b187ec15bf73310d070dae015222f599d64f8092c8b8eeec6'
++        '460f946b0042bda9b746a40655e39992e0e4b9587a6443fb3c5152ce8976d4b1833f3527354cf411ee372047d6872efbfc02eda125006500bd49671cc8d86557'
++        '9541ba4cdbaf16cb7383377cf82fa0cf439263e1c919b6e640dce3151b9aafcbe285ef6144e5c477a52e6f08801c7d9238d457f13cc84a789bccac9853e514f4'
+         '6c10ffec36ef7b097a4f0562cb559eaf49bbff31213181c725e6896bfb3f9112bc7a6f127a396ead99792ccd8d93019e3e4090806a417ba50d99711bb309cecb'
+         '53291505b82c7c46cf40a8bed2fbb33bf452f521aa0c31aecbbc132a3de729288a03ff70e7cbbac4b615524306efcaae05d5fe33cfca3c0571bc539ab8eeeacf'
+         '5e11247e62024d30aa4f120c64fe44d9ba1633b0ebd34920a1152d3359b09f4bad33cf3cca6c559d84688b80471dcf6b7e0831aecd99d4e4a3dd6102064f70b7'
+@@ -2388,6 +2396,7 @@ b2sums=('5873e9fbacb6f5e5e8fbea280bd0372bc3b4dfd532716ec64910fda23191e7890e9b63e
+         '03d00413477680c498f73e30d90f050cce7426f3f3e251a72f74a09d2759101dafa453c15841a728f96957f9e0a38a560f7b2c3395bd965c2786a11cde560709'
+         '25856a2e45e76885ea06848485da80fb5efd2dbd19d0e4e27c46801b531e3c8d0699049877a02b4f8d52c74502ca72c2894d1afdc63e06a9364515d7233c0878'
+         '4726846cc24b3c7ef3b3b3dcc954da57f066eeafcbfabc19cda9bb77c168b2d28367c88a28c3064c76f97c51a4f09ff4434b2e373105ec7c727780255378979d'
++        '8a6d9ac0f055d514c0e496b544296737123faff38e0c88fe39c7010ec0936f3856b98626da3de6509e9658ae7232ab149e3434a2062bf4748e159b57a870ca64'
+         'ff4880b04af5ee6f45c4819184f1855868e816638c0d1f81a5887aed295700d687180bfbb0b1700173c1ed6af82a6df4dd2be7593bf2fdee27ab2e63e1603a07'
+         'a916cf222c27c3cc85129a8c86f274ffab711072050a53d465ac7c88732d3096bdad0e241b1f36e28d31d576895e52fddae9a6adfebd17b375a85dd96360c9d3'
+         'ffd4cf2693cd16849c9986ce0f4413d527ba68a8a78f25f393dc0c31891420ba628f2e5e30e13edaaee97a7fefab27d33d82a4eb35152c1071b6a742ae539fa0'
+diff --git a/pkgbuilds/linux-omarchy-aarch64/nvidia-0012-skip-early-runtime-d3-on-surface-laptop-ultra.patch b/pkgbuilds/linux-omarchy-aarch64/nvidia-0012-skip-early-runtime-d3-on-surface-laptop-ultra.patch
+new file mode 100644
+index 0000000..dc06cec
+--- /dev/null
++++ b/pkgbuilds/linux-omarchy-aarch64/nvidia-0012-skip-early-runtime-d3-on-surface-laptop-ultra.patch
+@@ -0,0 +1,21 @@
++--- a/src/nvidia/arch/nvalloc/unix/src/dynamic-power.c
+++++ b/src/nvidia/arch/nvalloc/unix/src/dynamic-power.c
++@@ -789,6 +789,18 @@
++     if ((chipId >= NV_PMC_BOOT_42_CHIP_ID_GA102) &&
++         (rm_is_system_notebook()))
++     {
+++        // Surface Laptop Ultra can enter RTD3 between probe and the first
+++        // open. That wake precedes MSI-X setup, even though RM subsequently
+++        // rejects RTD3. Honor explicit overrides and future rail gating.
+++        if (pNv->is_tegra_pci_igpu && !pNv->supports_tegra_igpu_rg &&
+++            (pNv->pci_info.vendor_id == 0x10de) &&
+++            (pNv->pci_info.device_id == 0x2e03) &&
+++            (pNv->subsystem_vendor == 0x1414) && (pNv->subsystem_id == 0x0109))
+++        {
+++            *pOption = NV_REG_DYNAMIC_POWER_MANAGEMENT_NEVER;
+++            return NV_OK;
+++        }
+++
++         *pOption = NV_REG_DYNAMIC_POWER_MANAGEMENT_FINE;
++         return NV_OK;
++     }
+diff --git a/pkgbuilds/nvidia-open-dkms/0012-skip-early-runtime-d3-on-surface-laptop-ultra.patch b/pkgbuilds/nvidia-open-dkms/0012-skip-early-runtime-d3-on-surface-laptop-ultra.patch
+new file mode 100644
+index 0000000..dc06cec
+--- /dev/null
++++ b/pkgbuilds/nvidia-open-dkms/0012-skip-early-runtime-d3-on-surface-laptop-ultra.patch
+@@ -0,0 +1,21 @@
++--- a/src/nvidia/arch/nvalloc/unix/src/dynamic-power.c
+++++ b/src/nvidia/arch/nvalloc/unix/src/dynamic-power.c
++@@ -789,6 +789,18 @@
++     if ((chipId >= NV_PMC_BOOT_42_CHIP_ID_GA102) &&
++         (rm_is_system_notebook()))
++     {
+++        // Surface Laptop Ultra can enter RTD3 between probe and the first
+++        // open. That wake precedes MSI-X setup, even though RM subsequently
+++        // rejects RTD3. Honor explicit overrides and future rail gating.
+++        if (pNv->is_tegra_pci_igpu && !pNv->supports_tegra_igpu_rg &&
+++            (pNv->pci_info.vendor_id == 0x10de) &&
+++            (pNv->pci_info.device_id == 0x2e03) &&
+++            (pNv->subsystem_vendor == 0x1414) && (pNv->subsystem_id == 0x0109))
+++        {
+++            *pOption = NV_REG_DYNAMIC_POWER_MANAGEMENT_NEVER;
+++            return NV_OK;
+++        }
+++
++         *pOption = NV_REG_DYNAMIC_POWER_MANAGEMENT_FINE;
++         return NV_OK;
++     }
+diff --git a/pkgbuilds/nvidia-open-dkms/PKGBUILD b/pkgbuilds/nvidia-open-dkms/PKGBUILD
+index 32b3c0c..d4efd88 100644
+--- a/pkgbuilds/nvidia-open-dkms/PKGBUILD
++++ b/pkgbuilds/nvidia-open-dkms/PKGBUILD
+@@ -12,7 +12,7 @@
+ # back after an unplug.
+ pkgname=nvidia-open-dkms
+ pkgver=620.85.02
+-pkgrel=3
++pkgrel=4
+ pkgdesc="NVIDIA open kernel modules - module sources"
+ arch=('aarch64' 'x86_64')
+ url="https://www.nvidia.com/"
+@@ -32,7 +32,8 @@ source_aarch64=('0003-set-oled-edp-brightness-over-aux.patch'
+                 '0006-set-a-mode-afresh-on-a-sink-that-comes-back-through-a-usb4-tunnel.patch'
+                 '0007-train-a-tunnelled-link-again-when-the-sink-cannot-decode-it.patch'
+                 '0009-report-usb-c-connectors-as-displayport.patch'
+-                '0010-allow-suspend-on-gb20b.patch')
++                '0010-allow-suspend-on-gb20b.patch'
++                '0012-skip-early-runtime-d3-on-surface-laptop-ultra.patch')
+ sha512sums=('1c0a449adc61acd6596cca4b0e743f9e4bdc2215ad5a36c007e62a9a5d43d1c3bb818fd62402ecaea15b3a4715a9eae7c89b122a076e77cab0ea7c0711f61cf8'
+             '5f776b167f24d845d9d36ed05959530cdefb8adcb0968a61855b8172890ef91195ad89208cd2a6a824330b7ee6fc79386d30c3ad53d332353e337110dbc4c01c')
+ sha512sums_aarch64=('a1aca87a79ceda3280ee2c6e40f5b445925f2652ef2adfa178a9c0a2b7de3e027e73c58e16a71275efd1f103e04313e295e7c71ffa974e8f3ded4bcffce27c23'
+@@ -41,7 +42,8 @@ sha512sums_aarch64=('a1aca87a79ceda3280ee2c6e40f5b445925f2652ef2adfa178a9c0a2b7d
+                     '3933ac2957bfe8b044f25de904ae399f999795f48e5cf90d1300316506bf09d2cfa5ddd4394ec7e685f56c3ab735b3b03f8660ec87edd35d41ecff37db574e24'
+                     'b7088723a29f191e00f1c47fb69ba6eb02177155b4177d612404e2dba63ab366a34927ea671c48556977f52b27ad086b5f810ded1582dada1abaa8fa528b5cbe'
+                     '6dbabe103ecaa78088ecc2e19044c5690d9bcfb3ea495abc60d16589530fa15d3ed28e21db8a3fb7b16b21845d183045c0c3f7c7e3544ac56500196a23c275e4'
+-                    '2cf410849686cc15acd53cb50a52f27ec83c17ca3a863afcf542f08398dff55e71c8a7940851a686aa2f84ed7976928f0a8d03dd5f8d8f977979ff46df7f0c5a')
++                    '2cf410849686cc15acd53cb50a52f27ec83c17ca3a863afcf542f08398dff55e71c8a7940851a686aa2f84ed7976928f0a8d03dd5f8d8f977979ff46df7f0c5a'
++                    '40e8ff90004706e00d0861d45bfb7249e6751b094c9a2710591825296aa7ffbab57be299f44ea3311cf50e83f23ec8c529233d804758ec64fc52707f11aa3cf0')
+ 
+ prepare() {
+     # Attempt to make builds reproducible
+@@ -120,6 +122,10 @@ EOF
+     # refusing every s2idle suspend with NV_ERR_NOT_SUPPORTED (0x56).
+     # NVIDIA/open-gpu-kernel-modules#1577.
+     patch --batch --fuzz=0 -p1 < "$srcdir/0010-allow-suspend-on-gb20b.patch"
++
++    # The Surface Laptop Ultra can enter runtime D3 before the driver
++    # finishes checking whether the GPU supports it.
++    patch --batch --fuzz=0 -p1 < "$srcdir/0012-skip-early-runtime-d3-on-surface-laptop-ultra.patch"
+ }
+ 
+ package() {
+diff --git a/pkgbuilds/nvidia-open-dkms/README.package.md b/pkgbuilds/nvidia-open-dkms/README.package.md
+index 3999f7d..3ea8ab5 100644
+--- a/pkgbuilds/nvidia-open-dkms/README.package.md
++++ b/pkgbuilds/nvidia-open-dkms/README.package.md
+@@ -60,6 +60,8 @@ resume on N1x laptops. Keep it until NVIDIA excludes GB20B upstream.
+ And `0011-publish-display-events-without-waiting-for-drm-locks.patch` ([NVIDIA/open-gpu-kernel-modules#1572](https://github.com/NVIDIA/open-gpu-kernel-modules/pull/1572), fixing [#1361](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1361)):
+ in 620.73.04+ (still present in 620.85.02) a blocking atomic commit (DPMS off/on, suspend resume, hotplug) holds `mode_config.connection_mutex` while waiting up to 3 seconds for `NVKMS_EVENT_TYPE_FLIP_OCCURRED` from the `nvidia-modeset/` event thread, while `nv_drm_handle_content_protection_event_work` takes `mode_config.mutex` and waits on `connection_mutex`, and the event thread itself takes `mode_config.mutex` in its display/CP handlers — deadlocking the event thread until the 3-second flip timeout expires and fires the `nv_flip == NULL` warning. Moving connector content-protection state onto a dedicated `cp_lock` (`connection_mutex -> cp_lock`) keeps the event thread free of DRM locks. Carried on both architectures (`source`); keep it until NVIDIA merges the fix upstream.
+ 
+-Patches `0003`–`0010` are carried for ARM only (`source_aarch64`).
++`0012-skip-early-runtime-d3-on-surface-laptop-ultra.patch` keeps the Surface Laptop Ultra GPU awake between probe and the first open. With the default power policy, the driver can let the GPU enter runtime D3 before it finishes checking support. On this laptop that transition coincides with two SMMU translation faults at startup. The patch leaves explicit settings and system suspend alone. Remove it when NVIDIA handles this board during probe.
++
++Patches `0003`–`0010` and `0012` are carried for ARM only (`source_aarch64`).
+ 
+ Requires `[omarchy]` before `[extra]` and the matching `nvidia-utils` version. Omarchy carries the driver on both architectures; `nvidia-utils`'s README says why and what a driver update changes. The `linux-omarchy` recipes (x86_64 and aarch64), `linux-omarchy-eevdf` and `linux-omarchy-muqss` build the same driver into their prebuilt modules, copying the shared patches (and, for `linux-omarchy-aarch64`, the ARM patches) with an `nvidia-` prefix: update them in the same change (`tests/nvidia-open-lockstep.sh` checks them).

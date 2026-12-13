@@ -1,0 +1,69 @@
+# Surface Laptop Ultra packaging for Omarchy
+# Camera driver and tuning by Hiroyuki Ikegami (@ikegam).
+pkgname=surface-ultra-camera-dkms
+# Upstream's dkms.conf calls this 0.2.4. The last published tag is v0.2.
+pkgver=0.2.r10.gab9c751
+pkgrel=1.2
+_commit=ab9c7511f759e23de4c2107ea39c92f60251d85e
+pkgdesc='Front and infrared cameras for Microsoft Surface Laptop Ultra (NVIDIA N1X)'
+arch=('aarch64')
+url='https://github.com/ikegam/surface-ultra-camera'
+license=('GPL-2.0-only' 'CC0-1.0')
+depends=('dkms' 'libcamera>=0.7.2' 'libcamera-ipa' 'pipewire-libcamera' 'wireplumber')
+makedepends=('git')
+checkdepends=('linux-omarchy-headers>=7.3')
+optdepends=('libcamera-tools: test the cameras with cam'
+            'pipewire-v4l2: use pw-v4l2 with V4L2-only applications')
+# These board-specific packages install different tuning at the same path.
+conflicts=('microsoft-surface-laptop-7-support' 'microsoft-surface-laptop-8-camera-tuning')
+options=('!strip' '!debug')
+source=("git+$url.git#commit=$_commit"
+        '0001-ccu-probe.patch'
+        '0002-buffer-compaction.patch'
+        '0003-clock-release.patch'
+        '0004-surface-dmi.patch'
+        '0005-front-retry.patch'
+        'README.package.md')
+sha256sums=('2d6ba1b39101ac2662382aa6634c6ae2666047e41364aa90072dc60af6f60ecf'
+            '267d1afa65dd3785e632af41f15bc11fd1781b5ba6930e9bf6f463be6da9ed55'
+            '734f55dfc27a3bd19d892875d3f9a39a01da92f85cca80774c0f19e8c0d69f6f'
+            '10eab5f254610eec747c55c509c54ab01bd10b61f52176afded9aa9d251d5467'
+            'bab34bf3076069cf0df0b49d1877206de8949a89ffa61a524d19440a7d4d9c6d'
+            '5daf132799598f6f9928fcff93d9935418122e6f06b691982762882f4ff3803a'
+            'a8dd13a83031076ad762b0a614186cf874d2939006f02130479d20f7d001f0bf')
+
+prepare() {
+  cd surface-ultra-camera
+  local patch
+  for patch in "${source[@]:1:5}"; do
+    patch -Np1 -i "$srcdir/$patch"
+  done
+  sed -i "s/^PACKAGE_VERSION=.*/PACKAGE_VERSION=\"$pkgver\"/" kernel/dkms.conf
+}
+
+_install_source() {
+  install -Dm644 -t "$1" "$srcdir"/surface-ultra-camera/kernel/{dkms.conf,Kbuild,*.[ch]}
+}
+
+check() {
+  local checkdir="$srcdir/check"
+  mkdir -p "$checkdir"
+  _install_source "$checkdir"
+  make -C /usr/src/linux-omarchy M="$checkdir" modules
+  test -s "$checkdir/surface_ccu_boot.ko"
+  test -s "$checkdir/surface_ultra_cam.ko"
+}
+
+package() {
+  cd surface-ultra-camera
+  _install_source "$pkgdir/usr/src/surface-ultra-camera-$pkgver"
+  install -Dm644 packaging/modprobe.conf "$pkgdir/usr/lib/modprobe.d/surface-ultra-camera.conf"
+  # Load the firmware before probing the sensors, including on a manual modprobe.
+  echo 'softdep surface_ultra_cam pre: surface_ccu_boot' >> "$pkgdir/usr/lib/modprobe.d/surface-ultra-camera.conf"
+  install -Dm644 packaging/modules-load.conf "$pkgdir/usr/lib/modules-load.d/surface-ultra-camera.conf"
+  install -Dm644 packaging/environment.conf "$pkgdir/usr/lib/environment.d/50-surface-ultra-camera.conf"
+  install -Dm644 libcamera/configuration.yaml "$pkgdir/usr/share/libcamera/configuration.yaml"
+  install -Dm644 libcamera/ipa/simple/ov02c10.yaml "$pkgdir/usr/share/libcamera/ipa/simple/ov02c10.yaml"
+  install -Dm644 -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d" wireplumber/50-surface-ultra-camera.conf
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" "$srcdir/README.package.md" README.md
+}

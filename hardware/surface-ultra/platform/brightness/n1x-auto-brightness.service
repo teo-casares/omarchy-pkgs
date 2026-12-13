@@ -1,0 +1,23 @@
+[Unit]
+Description=Surface Laptop Ultra automatic brightness using the ambient light sensor
+After=systemd-modules-load.service
+Conflicts=n1x-edp-backlight.service
+ConditionPathExists=/sys/bus/acpi/devices/MSFW1111:00
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/n1x-auto-brightness
+StateDirectory=n1x-auto-brightness
+StateDirectoryMode=0755
+Restart=on-failure
+RestartSec=5
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

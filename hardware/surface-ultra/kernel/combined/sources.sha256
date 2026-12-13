@@ -1,0 +1,4 @@
+7d946abb1ad8dd31a0d32173672bac6d298145958d3850ff727609e3e00ad883  linux/drivers/acpi/osi.c
+51a99d373b931c6b54713198ff620179dbee0ade8823fa71386d612a74492860  linux/drivers/hid/hid-multitouch.c
+01582bbebc99f2b4708c936bfb8a10f7415c36a54f66e04bb6254c2d58b2c781  linux/drivers/tty/serial/serial_core.c
+401bea6e21216bb78d54195d0d6536d92a81dff8b1fda3dd031e7501315c76b8  nvidia/src/nvidia/arch/nvalloc/unix/src/dynamic-power.c

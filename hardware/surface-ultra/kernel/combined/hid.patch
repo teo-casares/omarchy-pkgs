@@ -1,0 +1,22 @@
+--- a/drivers/hid/hid-multitouch.c
++++ b/drivers/hid/hid-multitouch.c
+@@ -2144,14 +2144,16 @@
+ }
+ 
+ /*
+- * Touchpads that report each contact's force in Tip Pressure, without the
+- * Button Type feature that would say so. Reading that axis as contact size,
+- * libinput needs a press of over 10% of its range to start a touch.
++ * Touchpads that report each contact's force in Tip Pressure, without a
++ * Button Type feature that says so. Reading that axis as contact size,
++ * libinput needs a press of over 12% of its range to start a touch.
+  */
+ static const struct hid_device_id mt_pressurepad_ids[] = {
+ 	/* PixArt haptic touchpads on the ASUS ProArt P16 and P14 (NVIDIA N1x) */
+ 	{ HID_I2C_DEVICE(USB_VENDOR_ID_PIXART, 0x4f01) },
+ 	{ HID_I2C_DEVICE(USB_VENDOR_ID_PIXART, 0x4f02) },
++	/* ELAN haptic touchpad on the Microsoft Surface Laptop Ultra (N1x) */
++	{ HID_I2C_DEVICE(USB_VENDOR_ID_ELAN, 0x3358) },
+ 	{ }
+ };
+ 

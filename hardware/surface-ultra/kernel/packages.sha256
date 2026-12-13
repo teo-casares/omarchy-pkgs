@@ -1,0 +1,7 @@
+ffc31574dfab62c63d8face3262d266cc932d05977b13e03d609087fdcf06b6f  pkgbuilds/linux-omarchy-aarch64/1127-ACPI-OSI-hide-Windows-from-the-Surface-Laptop-Ultra.patch
+6c8b0048665f35e42d461491a869bea9400da3446f2745c30091e0570af56657  pkgbuilds/linux-omarchy-aarch64/1128-HID-multitouch-mark-the-Surface-Laptop-Ultra-touchpad-as-a-pressure-pad.patch
+eee1981d59dd70fcfe7a6f65587dfbc80882a37b18f7b1c4abd21da24c8464b0  pkgbuilds/linux-omarchy-aarch64/PKGBUILD
+0e91d6f8bcf70ac692730e54b7ca01c8ff146c9f5dc1a8b323961bbf98c78352  pkgbuilds/linux-omarchy-aarch64/nvidia-0012-skip-early-runtime-d3-on-surface-laptop-ultra.patch
+0e91d6f8bcf70ac692730e54b7ca01c8ff146c9f5dc1a8b323961bbf98c78352  pkgbuilds/nvidia-open-dkms/0012-skip-early-runtime-d3-on-surface-laptop-ultra.patch
+e2063396a2131666223cfebab1ad94e1829e4f862033aa476351e593be5434f6  pkgbuilds/nvidia-open-dkms/PKGBUILD
+531ff5e67a54f45c9193f4704492b8585c91faae0fb9c9bc9e34dd67cd744303  pkgbuilds/nvidia-open-dkms/README.package.md

@@ -1,0 +1,25 @@
+--- a/drivers/tty/serial/serial_core.c
++++ b/drivers/tty/serial/serial_core.c
+@@ -505,7 +505,8 @@
+ 		break;
+ 	}
+ 
+-	for (try = 0; try < 2; try++) {
++	/* Check the requested rate, the previous rate and the clipped rate. */
++	for (try = 0; try < 3; try++) {
+ 		baud = tty_termios_baud_rate(termios);
+ 
+ 		/*
+@@ -528,7 +529,12 @@
+ 		 * If the range cannot be met then try again with
+ 		 * the old baud rate if possible.
+ 		 */
++		/*
++		 * Keep fallback rates exact. Rounding to a nearby standard
++		 * speed can put the result outside the supported range again.
++		 */
+ 		termios->c_cflag &= ~CBAUD;
++		termios->c_cflag |= BOTHER;
+ 		if (old) {
+ 			baud = tty_termios_baud_rate(old);
+ 			tty_termios_encode_baud_rate(termios, baud, baud);

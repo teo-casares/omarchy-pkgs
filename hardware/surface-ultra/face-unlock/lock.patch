@@ -1,0 +1,192 @@
+diff --git a/LockView.qml b/LockView.qml
+--- a/LockView.qml
++++ b/LockView.qml
+@@ -23,7 +23,8 @@
+   property bool syncingPasswordText: false
+   property bool viewReady: false
+ 
+-  readonly property string placeholderText: Commons.I18n.t("lock.enterPassword")
++  readonly property string placeholderText: faceBusy ? Commons.I18n.t("lock.checking")
++    : faceAvailable ? faceText.t("face.prompt") : Commons.I18n.t("lock.enterPassword")
+   readonly property int fieldWidth: 381
+   readonly property int fieldHeight: 67
+   readonly property int outlineThickness: 3
+@@ -48,6 +49,11 @@
+   readonly property bool video: Util.isVideoPath(root.backgroundPath)
+ 
+   signal submitPassword(string password)
++  signal requestFace()
++  signal cancelFace()
++  property bool faceBusy: false
++  property bool faceAvailable: false
++  Commons.Translations { id: faceText; directory: Qt.resolvedUrl("i18n") }
+   signal passwordTextEdited(string password)
+   signal clearFailureRequested()
+   signal wakeRequested()
+@@ -224,6 +230,7 @@
+           var submitted = root.passwordText
+           root.passwordTextEdited("")
+           if (submitted.length > 0) root.submitPassword(submitted)
++          else if (root.faceAvailable && !root.faceBusy) root.requestFace()
+         }
+ 
+         Keys.onPressed: function(event) {
+@@ -233,6 +240,7 @@
+             return
+           }
+           if (event.key === Qt.Key_Escape || (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_U)) {
++            root.cancelFace()
+             root.passwordTextEdited("")
+             event.accepted = true
+           }
+diff --git a/Service.qml b/Service.qml
+--- a/Service.qml
++++ b/Service.qml
+@@ -22,6 +22,13 @@
+   property bool lockRequested: false
+   property bool pendingSessionLock: false
+   property bool authenticatingPassword: false
++  property bool faceBusy: false
++  property int faceAttempts: 0
++  property double faceStarted: 0
++  // Only opt in after provisioning a dedicated, fail-closed PAM service.
++  readonly property bool faceServiceConfigured: false
++  readonly property bool faceAvailable: faceServiceConfigured && faceAttempts < 3 && !faceCooldown.running
++  Commons.Translations { id: faceText; directory: Qt.resolvedUrl("i18n") }
+   property bool fingerprintAuthenticating: false
+   property bool passwordPamConfigured: false
+   property bool fingerprintConfigured: false
+@@ -78,7 +85,7 @@
+   function currentlyLocked() {
+     return lockRequested || sessionLock.locked || sessionLock.secure
+   }
+-  readonly property bool authenticating: authenticatingPassword || fingerprintAuthenticating
++  readonly property bool authenticating: authenticatingPassword || fingerprintAuthenticating || faceBusy
+   // A prompt clears the unavailable notice before the attempt finishes.
+   readonly property bool fingerprintUnavailable: FingerprintModel.isUnavailable(fingerprintProbeStreak) || (fingerprintConfigured && (!fingerprintAttemptReachedDevice || fingerprintAttemptFastError) && FingerprintModel.isUnavailable(fingerprintUnreachedStreak))
+ 
+@@ -199,6 +206,9 @@
+   }
+ 
+   function resetAuthenticationState() {
++    cancelFace()
++    faceAttempts = 0
++    faceCooldown.stop()
+     enteredPassword = ""
+     pendingPassword = ""
+     failureMessage = ""
+@@ -313,6 +323,7 @@
+   // then takes both away again if nothing else happens. The idle service
+   // repeats the same request without sleeping, so the sleep has to be seen.
+   function noteSleepRequested() {
++    cancelFace()
+     if (!lockRequested || !fingerprintPaused) return
+     // logind holds a suspend for its inhibitor delay, at most 15 seconds here.
+     fingerprintResumeTimer.ticksLeft = 20
+@@ -371,6 +382,7 @@
+   }
+ 
+   function runBlank() {
++    cancelFace()
+     pauseFingerprint()
+     if (!blankProcess.running) blankProcess.running = true
+   }
+@@ -379,6 +391,7 @@
+     var password = String(value || "")
+     if (!lockRequested || authenticatingPassword || password.length === 0) return
+ 
++    cancelFace()
+     runWake()
+     pendingPassword = password
+     failureMessage = ""
+@@ -496,6 +509,7 @@
+ 
+     onSecureStateChanged: {
+       root.logEvent("secure=" + secure)
++      if (!secure) root.cancelFace()
+       if (secure) {
+         root.pendingSessionLock = false
+         sessionLockStabilizeTimer.stop()
+@@ -548,7 +562,14 @@
+         inputEnabled: root.lockRequested
+         loadBackground: root.locked
+         passwordText: root.enteredPassword
+-        onPasswordTextEdited: function(password) { root.enteredPassword = password }
++        faceBusy: root.faceBusy
++        faceAvailable: root.faceAvailable
++        onRequestFace: root.startFace()
++        onCancelFace: root.cancelFace()
++        onPasswordTextEdited: function(password) {
++          if (password.length > 0) root.cancelFace()
++          root.enteredPassword = password
++        }
+         onSubmitPassword: function(password) { root.submitPassword(password) }
+         onClearFailureRequested: root.failureMessage = ""
+         onWakeRequested: root.runWake()
+@@ -594,6 +615,57 @@
+       acceptedButtons: Qt.LeftButton | Qt.RightButton
+       onClicked: root.previewVisible = false
+     }
++  }
++
++  // A scan is opt-in. Never pass typed text to the IR service.
++  function startFace() {
++    if (!lockRequested || !sessionLock.secure || !sessionLock.locked || !faceAvailable
++        || faceBusy || facePam.active || authenticatingPassword || enteredPassword.length > 0) return
++    runWake()
++    failureMessage = ""
++    faceAttempts++
++    faceStarted = Date.now()
++    faceBusy = true
++    faceTimeout.restart()
++    if (!facePam.start()) finishFace(false)
++  }
++
++  function cancelFace() {
++    if (!faceBusy) return
++    faceBusy = false
++    faceTimeout.stop()
++    faceCooldown.restart()
++    if (facePam.active) facePam.abort()
++  }
++
++  function finishFace(ok) {
++    if (!faceBusy) return
++    var elapsed = Date.now() - faceStarted
++    faceBusy = false
++    faceTimeout.stop()
++    if (!lockRequested || !sessionLock.secure || !sessionLock.locked ||
++        authenticatingPassword || enteredPassword.length > 0) return
++    if (ok && elapsed >= 0 && elapsed < faceTimeout.interval) {
++      finishUnlock()
++      return
++    }
++    faceCooldown.restart()
++    failureMessage = faceText.t("face.failed")
++  }
++
++  Timer { id: faceCooldown; interval: 1300 }
++  Timer {
++    id: faceTimeout
++    interval: 4800
++    onTriggered: root.cancelFace()
++  }
++  PamContext {
++    id: facePam
++    config: "omarchy-lock-face"
++    user: root.userName
++    onResponseRequiredChanged: { if (responseRequired) root.cancelFace() }
++    onCompleted: function(result) { root.finishFace(result === PamResult.Success) }
++    onError: function(error) { root.finishFace(false) }
+   }
+ 
+   PamContext {
+diff --git a/i18n/en.json b/i18n/en.json
+new file mode 100644
+--- /dev/null
++++ b/i18n/en.json
+@@ -0,0 +1,4 @@
++{
++  "face.prompt": "Password or Enter for face",
++  "face.failed": "Face unavailable. Use password."
++}

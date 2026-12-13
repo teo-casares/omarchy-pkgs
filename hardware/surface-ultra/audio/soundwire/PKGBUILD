@@ -1,0 +1,90 @@
+pkgname=n1x-ultra-soundwire-trial
+pkgver=7.3.8.11
+pkgrel=2
+pkgdesc='MT8901 SoundWire link 0, pads and HiFi routes for Surface Laptop Ultra'
+arch=('aarch64')
+license=('GPL-2.0-only')
+depends=('linux-omarchy=7.3.8-11' 'alsa-ucm-conf')
+makedepends=('linux-omarchy-headers=7.3.8-11' 'zstd')
+options=('!strip' '!debug' '!lto' '!zipman' '!emptydirs')
+source=(
+  'bus.h'
+  'Makefile'
+  'mt8901-afe-clk.c'
+  'mt8901-afe-clk.h'
+  'mtk-sdw-chipglue.c'
+  'mtk-sdw-common.h'
+  'mtk-sdw-core.c'
+  'mtk-sdw-core.h'
+  'mtk-sdw-mach.c'
+  'mtk-sdw-mach.h'
+  'mtk-sdw-top.c'
+  'mtk-sdw-top.h'
+  'mtk-sdw.c'
+  'mtk-sdw.h'
+  'HiFi-surface-laptop-ultra.conf'
+  'MicrosoftCorporation-MicrosoftSurfaceLaptopUltra-124I00142T000M0000000.conf'
+  'n1x-audio-sdw-pads.conf'
+  'n1x-sdw-settle'
+  'n1x-sdw-settle.service'
+  'sdw_pad_drive.c'
+  'surface-ultra-mach-7.3.8.patch'
+)
+sha256sums=(
+  '4ee113d9945c7bbee5bbc2b02295f1dfc92e416f29ad6dbb7a75de05fea72038'
+  '7a4e749b1ba6d3b64dc2593d31305923a9558c90e0e1e2bce65bd776ab5afe59'
+  '5a5d9a835707c199b4d463daf8f45eeb98be787daf0b3c20e5f6c1c8ecd7d56c'
+  '94dfebcbb8926525af9525e824f4b05f779a99990a4c2f93b42bea5edb47e68f'
+  '65c7fef197e6429b39745c5686f4e1ee7a8e9a5d62dc724125d2988c91c941f0'
+  '27f66153ede1414f439b4256b8707b203b7ed33950ee2887155d9a5be4ad19ce'
+  '59efbe602b4a73b4a549309926e404fc945c3213518da58e95625aaa3203467e'
+  'e4676f25a3d26b5cc2c9a0666bd0f7f2c608543957b3f912caed96106d834795'
+  '2b5c59b390f5cb563d4456950bff84853933021946c4d3727a4234e496874b21'
+  '6a1c67da7a0ea0be4cb25270e8aafb5d5779bd56d8f1237f25b8813206ffdc5b'
+  'fef501d26dd8394bca825b110d0506417bf11177fbba103134c776bd65c13129'
+  'a92d60aa4b3406f923f18d3fe9b6deab65fac08c52fe21318ccc7f424de95d5a'
+  '7bc9a0b5bc7dae9ff3c38d4e0cf510fea774cc968f6d3a128110c6a083fdec5b'
+  '893dbd1ade2c51cafea3d0640236aaeaf14cd878c3ac8769fed2f5104a2a7766'
+  'd3e2c9341d38b2853e80354e4bea488fabb94f00126aa3831ed1920c2e78f1a9'
+  'a6e9a0bc007bb8bce18af16a4eeff823e6eedcfdc95985f9e52f9c5788f9fcaa'
+  '19ddc1b1ea0acbe94ddbc46024df38b3264446d0728cc3f195ad0357b40aca43'
+  '6448dfeb2d739d054f89f25516f52aee50a251df2cfaf1dd653bc393baac9c69'
+  'dc5d971f4252a51d4765f636db2c6a03b33a2b188d6a6835943f896b1e4a467a'
+  'c73474195a8c0bdab57159311a0d93ec4af08fdf197ceaa321b6e609723594ac'
+  'eb4f9a34c8ba7c2928c39536c01927590b13b4bb0564a8b8c358a464c2c595c6'
+)
+_release=7.3.8-11-omarchy
+prepare() {
+  [[ $(uname -r) == "$_release" && $(< /usr/src/linux-omarchy/include/config/kernel.release) == "$_release" ]]
+  [[ $(modinfo -F srcversion "/usr/lib/modules/$_release/kernel/drivers/soundwire/soundwire-bus.ko.zst") == 36570D0DAA8977CEE7CCC35 ]]
+  mkdir -p drivers/soundwire/mediatek pad
+  cp bus.h drivers/soundwire/
+  cp Makefile {mt8901-afe-clk,mtk-sdw*}.[ch] drivers/soundwire/mediatek/
+  sed -i -e 's|$(srctree)/drivers/soundwire|$(src)/..|' -e 's|obj-$(CONFIG_SOUNDWIRE_MTK)|obj-m|' drivers/soundwire/mediatek/Makefile
+  patch --batch --fuzz=0 -p1 < surface-ultra-mach-7.3.8.patch
+  cp sdw_pad_drive.c pad/
+  echo 'obj-m += sdw_pad_drive.o' > pad/Makefile
+}
+build() {
+  local dir
+  for dir in drivers/soundwire/mediatek pad; do
+    make -s -j2 -C "/usr/lib/modules/$_release/build" M="$srcdir/$dir" modules
+  done
+}
+check() {
+  [[ $(modinfo -F srcversion drivers/soundwire/mediatek/soundwire-mtk.ko) == 54BCAD2DDC0A3248CC17394 ]]
+  [[ $(modinfo -F srcversion pad/sdw_pad_drive.ko) == 8FDC9D844C84CEBF9448291 ]]
+}
+package() {
+  local file mod
+  for file in drivers/soundwire/mediatek/soundwire-mtk.ko pad/sdw_pad_drive.ko; do
+    mod=${file##*/}
+    objcopy --strip-debug "$file" "$mod"
+    zstd -q -12 -c "$mod" > "$mod.zst"
+    install -Dm644 "$mod.zst" "$pkgdir/usr/lib/modules/$_release/updates/omarchy-surface/$mod.zst"
+  done
+  install -Dm644 -t "$pkgdir/usr/share/alsa/ucm2/conf.d/mt8901-soundwir/" MicrosoftCorporation-*.conf HiFi-surface-laptop-ultra.conf
+  install -Dm644 -t "$pkgdir/usr/lib/modprobe.d/" n1x-audio-sdw-pads.conf
+  install -Dm755 -t "$pkgdir/usr/lib/n1x-ultra/" n1x-sdw-settle
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system/" n1x-sdw-settle.service
+}

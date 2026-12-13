@@ -1,0 +1,11 @@
+PACKAGE_NAME="surface-n1x-pprof"
+PACKAGE_VERSION="2.0"
+# Surface Laptop Ultra (NVIDIA N1X): surface_platform_profile copy that maps EC TMP profile 8 to
+# performance. Standalone (renamed) module; the stock one is blacklisted in
+# /etc/modprobe.d/surface-n1x-ssam.conf. Separate from surface-n1x-ssam so an API break here
+# cannot take the battery down with it.
+MAKE[0]="make -C ${kernel_source_dir} M=${dkms_tree}/${PACKAGE_NAME}/${PACKAGE_VERSION}/build/platform_profile modules"
+BUILT_MODULE_NAME[0]="surface_n1x_platform_profile"
+BUILT_MODULE_LOCATION[0]="platform_profile/"
+DEST_MODULE_LOCATION[0]="/updates/dkms"
+AUTOINSTALL="yes"

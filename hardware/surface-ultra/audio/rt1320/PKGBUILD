@@ -1,0 +1,45 @@
+pkgname=n1x-ultra-rt1320-trial
+pkgver=7.3.8.11
+pkgrel=4
+pkgdesc='ALSA switch, empty R0 and DMIC port trial on Surface Laptop Ultra, kernel 7.3.8-11 only'
+arch=('aarch64')
+license=('GPL-2.0-only')
+depends=('linux-omarchy=7.3.8-11')
+makedepends=('linux-omarchy-headers=7.3.8-11' 'zstd')
+options=('!strip' '!debug' '!lto' '!zipman' '!emptydirs')
+source=(Kbuild rt1320-sdw.c rt1320-sdw.h rt-sdw-common.h bus.h rt1320-capture.patch rt1320-r0.patch rt1320-ports.patch)
+sha256sums=(
+  '37f1843cd0658da244888bf38dc1c41a7e92c4ecf4a96bcd5552894423e3f239'
+  '552b0bf5eab7487227a2dc58a18a317902ce888de20fe2134d96cad4f1ac4550'
+  '5adf12e3a85567a056488c60eb77dc04329ccfda051f6cf1789485ecaf1b779b'
+  '38823f8011afeeab0250cdd6d566e995237777b917b04d36b67908a74d348c65'
+  '4ee113d9945c7bbee5bbc2b02295f1dfc92e416f29ad6dbb7a75de05fea72038'
+  '4a1252046a2f8d281bbd76a176872b0ae3cf9615535fa70c2a08d1545918914a'
+  '8f2a685256aa213640b29bee064a3d94df5374bae2d139801f88235c0893751a'
+  '5072715e5d4e3dfbdb4fff887932e225cf955ebd86e98c4cbb36ce965c79a00f'
+)
+_release=7.3.8-11-omarchy
+prepare() {
+  [[ $(uname -r) == "$_release" && $(< /usr/src/linux-omarchy/include/config/kernel.release) == "$_release" ]]
+  [[ $(modinfo -F srcversion "/usr/lib/modules/$_release/kernel/sound/soc/codecs/snd-soc-rt1320-sdw.ko.zst") == 6BAADFC995FD365CBE26E3E ]]
+  mkdir -p drivers/soundwire sound/soc/codecs
+  cp bus.h drivers/soundwire/
+  cp Kbuild rt1320-sdw.c rt1320-sdw.h rt-sdw-common.h sound/soc/codecs/
+  patch --batch --fuzz=0 -p1 < rt1320-ports.patch
+  patch --batch --fuzz=0 -p1 < rt1320-r0.patch
+  patch --batch --fuzz=0 -p1 < rt1320-capture.patch
+}
+build() {
+  make -s -j2 -C "/usr/lib/modules/$_release/build" M="$srcdir/sound/soc/codecs" modules
+}
+check() {
+  cd sound/soc/codecs
+  objcopy --dump-section .text=code.bin snd-soc-rt1320-sdw.ko verify.ko
+  echo 'c5fc57944c11b12e532b8dc11c62dd74bf60cd7a5cfb5805fe008f1097502619  code.bin' | sha256sum -c -
+}
+package() {
+  cd sound/soc/codecs
+  objcopy --strip-debug snd-soc-rt1320-sdw.ko stripped.ko
+  zstd -q -12 -c stripped.ko > snd-soc-rt1320-sdw.ko.zst
+  install -Dm644 snd-soc-rt1320-sdw.ko.zst "$pkgdir/usr/lib/modules/$_release/updates/omarchy-surface/snd-soc-rt1320-sdw.ko.zst"
+}

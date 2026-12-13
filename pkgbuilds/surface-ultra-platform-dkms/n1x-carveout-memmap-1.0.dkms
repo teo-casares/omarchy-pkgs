@@ -1,0 +1,7 @@
+# Gives the NVIDIA N1x GPU carveout a memmap on the Surface Laptop Ultra, so the
+# NVIDIA driver can vmap() it; must load before nvidia.
+PACKAGE_NAME="n1x-carveout-memmap"
+PACKAGE_VERSION="1.0"
+BUILT_MODULE_NAME[0]="n1x_carveout_memmap"
+DEST_MODULE_LOCATION[0]="/updates/dkms"
+AUTOINSTALL="yes"

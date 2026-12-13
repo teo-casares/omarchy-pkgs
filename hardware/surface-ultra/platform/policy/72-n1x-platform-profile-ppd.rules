@@ -1,0 +1,3 @@
+# power-profiles-daemon only probes platform_profile at startup. On the Surface Laptop Ultra the
+# SSAM platform-profile device can appear after ppd starts, leaving it on the "placeholder" driver.
+ACTION=="add", SUBSYSTEM=="platform-profile", RUN+="/usr/bin/systemctl --no-block try-restart power-profiles-daemon.service"

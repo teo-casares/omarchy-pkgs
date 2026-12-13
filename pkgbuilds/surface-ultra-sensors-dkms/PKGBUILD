@@ -1,0 +1,46 @@
+# Surface Laptop Ultra packaging for Omarchy
+# Power button and ambient light sensor drivers by Hiroyuki Ikegami (ikegam).
+pkgname=surface-ultra-sensors-dkms
+pkgver=1.0.r83.gf8aa9c3
+pkgrel=1
+_commit=f8aa9c3d22300323fb5cf9584804e4c8b283d4f8
+pkgdesc='Power button and ambient light sensor drivers for Microsoft Surface Laptop Ultra (NVIDIA N1X)'
+arch=('aarch64')
+url='https://github.com/ikegam/surface-ultra-misc'
+license=('GPL-2.0-only')
+depends=('dkms')
+makedepends=('git')
+checkdepends=('linux-omarchy-headers>=7.3')
+options=('!strip' '!debug')
+source=("git+$url.git#commit=$_commit" '0001-surface-only.patch' 'README.package.md')
+sha256sums=('1bc894985fe64a19f810bc33ea3f2bc78580f25cc25dc1afd89bcf0130fc0a78'
+            '221f9ffb8abdf6e3385518870ed95a9fdae6a392a1ab6aa8f2a836c9ec307801'
+            '4d97eab3e07ed85b294e69afd92e741e2f64e74b7d05ad0d0bf70ad528e4dc00')
+
+prepare() {
+  cd surface-ultra-misc
+  patch -Np1 -i "$srcdir/0001-surface-only.patch"
+  sed -i -e '/^CLEAN=/d' -e "s/^PACKAGE_VERSION=.*/PACKAGE_VERSION=\"$pkgver\"/" \
+    als/dkms.conf power-button/dkms.conf
+}
+
+_install_source() {
+  local dest=$1
+  cd "$srcdir/surface-ultra-misc"
+  install -Dm644 -t "$dest/n1x-power-button-$pkgver" power-button/{dkms.conf,Kbuild,Makefile,n1x_power_button.c}
+  install -Dm644 -t "$dest/n1x-spi-hid-$pkgver" als/{dkms.conf,Makefile,spi-hid*.[ch]}
+}
+
+check() {
+  local checkdir="$srcdir/check"
+  _install_source "$checkdir"
+  make -C /usr/src/linux-omarchy M="$checkdir/n1x-power-button-$pkgver" modules
+  make -C /usr/src/linux-omarchy M="$checkdir/n1x-spi-hid-$pkgver" modules
+  test -s "$checkdir/n1x-power-button-$pkgver/n1x_power_button.ko"
+  test -s "$checkdir/n1x-spi-hid-$pkgver/n1x-spi-hid.ko"
+}
+
+package() {
+  _install_source "$pkgdir/usr/src"
+  install -Dm644 "$srcdir/README.package.md" "$pkgdir/usr/share/doc/$pkgname/README.package.md"
+}
